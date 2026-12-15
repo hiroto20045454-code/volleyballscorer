@@ -1,0 +1,1776 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>バレーボール大会 得点王カウンター</title>
+    <!-- PWA（スマホアプリ化）用メタタグ -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="得点王カウンター">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#0f172a">
+    <link id="appleTouchIcon" rel="apple-touch-icon">
+    <link id="pwaManifestLink" rel="manifest">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: contain;
+        }
+        /* 横スクロールバー非表示 */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* タップ時の心地よいバウンスアニメーション */
+        @keyframes scorePop {
+            0% { transform: scale(1); }
+            40% { transform: scale(1.18); }
+            100% { transform: scale(1); }
+        }
+        .animate-pop {
+            animation: scorePop 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        /* Safe Area 対応 */
+        .pb-safe {
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col select-none">
+
+    <!-- ヘッダー -->
+    <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md">
+        <div class="max-w-lg mx-auto px-4 h-14 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <!-- バレーボールSVGアイコン -->
+                <svg class="w-6 h-6 text-orange-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"/>
+                    <path d="M11.1 7.1a16.55 16.55 0 0 1 10.9 4"/>
+                    <path d="M12 12a12.6 12.6 0 0 1-8.7 5"/>
+                    <path d="M16.8 13.6a16.55 16.55 0 0 1-9 7.5"/>
+                    <path d="M20.7 17a12.8 12.8 0 0 0-8.7-5 13.3 13.3 0 0 1 0-10"/>
+                    <path d="M6.3 3.8a16.55 16.55 0 0 0 1.9 11.5"/>
+                </svg>
+                <h1 class="font-black text-base tracking-tight">得点王カウンター</h1>
+            </div>
+            <div id="headerStats" class="text-xs font-bold bg-slate-800 px-2.5 py-1 rounded-full text-slate-300 border border-slate-700">
+                総得点: <span id="totalTournamentPoints" class="text-orange-400">0</span>点
+            </div>
+        </div>
+    </header>
+
+    <!-- PWAインストール案内バナー（未インストール時のみ表示） -->
+    <div id="pwaInstallBanner" class="hidden bg-indigo-950 text-white border-b border-indigo-800">
+        <div class="max-w-lg mx-auto px-3 py-2 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+                <span class="text-base shrink-0">📲</span>
+                <p id="pwaInstallText" class="text-[11px] font-bold text-indigo-100 truncate">
+                    ホーム画面に追加すると全画面アプリとして使えます
+                </p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button id="pwaInstallActionBtn" type="button" onclick="handlePwaInstallClick()" class="px-2.5 py-1 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-[11px] font-black transition">
+                    追加方法
+                </button>
+                <button type="button" onclick="dismissPwaBanner()" aria-label="閉じる" class="p-1 text-indigo-300 hover:text-white text-xs font-bold">
+                    ✕
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- メインコンテンツ領域 -->
+    <main class="flex-1 max-w-lg w-full mx-auto pb-28">
+        
+        <!-- ==================== 1. 試合・得点カウント画面 ==================== -->
+        <section id="view-count" class="block">
+            <!-- 対戦カード選択（ピックアップ）＆ ライブスコアボード -->
+            <div class="bg-white border-b border-slate-200 sticky top-14 z-20 px-3 pt-2.5 pb-3 shadow-sm">
+                <!-- 対戦カードピックアップ -->
+                <div class="grid grid-cols-11 items-center gap-1.5 mb-2.5">
+                    <div class="col-span-5">
+                        <label for="selectHomeTeam" class="block text-[10px] font-extrabold text-blue-600 mb-0.5 pl-1">コート左（ホーム）</label>
+                        <select id="selectHomeTeam" onchange="handleMatchupChange('home', this.value)" class="w-full h-10 px-2.5 rounded-xl border-2 border-blue-500 bg-blue-50/60 text-slate-900 font-black text-xs focus:outline-none">
+                            <!-- JSで動的生成 -->
+                        </select>
+                    </div>
+                    <div class="col-span-1 text-center pt-3.5">
+                        <span class="text-xs font-black text-slate-400">VS</span>
+                    </div>
+                    <div class="col-span-5">
+                        <label for="selectAwayTeam" class="block text-[10px] font-extrabold text-orange-600 mb-0.5 pl-1">コート右（アウェイ）</label>
+                        <select id="selectAwayTeam" onchange="handleMatchupChange('away', this.value)" class="w-full h-10 px-2.5 rounded-xl border-2 border-orange-500 bg-orange-50/60 text-slate-900 font-black text-xs focus:outline-none">
+                            <!-- JSで動的生成 -->
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 現在の試合セットスコアボード -->
+                <div class="bg-slate-900 rounded-2xl p-2.5 text-white shadow-inner">
+                    <div class="grid grid-cols-11 items-center">
+                        <!-- ホーム側スコア -->
+                        <div class="col-span-5 flex flex-col items-center">
+                            <div id="sbHomeName" class="text-[11px] font-extrabold text-blue-300 truncate max-w-full px-1">チームA</div>
+                            <div id="sbHomeScore" class="text-4xl font-black tabular-nums leading-tight my-0.5 text-white">0</div>
+                            <div class="flex items-center gap-1.5 mt-0.5">
+                                <button type="button" onclick="changeMatchTeamScore('home', -1)" class="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-300 text-xs font-black border border-slate-700">
+                                    -1
+                                </button>
+                                <button type="button" onclick="changeMatchTeamScore('home', 1)" class="h-8 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-[11px] font-extrabold shadow-xs">
+                                    +1 相手ミス
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 中央区切り -->
+                        <div class="col-span-1 flex flex-col items-center justify-center">
+                            <span class="text-slate-500 font-black text-lg">-</span>
+                        </div>
+
+                        <!-- アウェイ側スコア -->
+                        <div class="col-span-5 flex flex-col items-center">
+                            <div id="sbAwayName" class="text-[11px] font-extrabold text-orange-300 truncate max-w-full px-1">チームB</div>
+                            <div id="sbAwayScore" class="text-4xl font-black tabular-nums leading-tight my-0.5 text-white">0</div>
+                            <div class="flex items-center gap-1.5 mt-0.5">
+                                <button type="button" onclick="changeMatchTeamScore('away', -1)" class="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-300 text-xs font-black border border-slate-700">
+                                    -1
+                                </button>
+                                <button type="button" onclick="changeMatchTeamScore('away', 1)" class="h-8 px-2.5 rounded-lg bg-orange-500 hover:bg-orange-400 active:scale-95 text-white text-[11px] font-extrabold shadow-xs">
+                                    +1 相手ミス
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 試合スコアのみリセットボタン -->
+                    <div class="mt-2 pt-2 border-t border-slate-800 flex items-center justify-between px-1">
+                        <span class="text-[10px] text-slate-400 font-bold">選手タップで個人＋試合スコア連動</span>
+                        <button type="button" onclick="confirmAction('現在の試合スコアを 0 - 0 にリセットしますか？（選手の大会累計得点は維持されます）', resetMatchScore)" class="text-[11px] font-extrabold text-amber-400 hover:text-amber-300 active:scale-95 flex items-center gap-1 py-0.5 px-2 rounded-lg bg-slate-800/80">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                                <path d="M3 3v5h5"></path>
+                            </svg>
+                            <span>試合スコアをリセット</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ピックアップ2チームの2列選手グリッド（人数制限なし） -->
+            <div id="matchupPlayersGrid" class="px-2.5 pt-3 grid grid-cols-2 gap-2.5 items-start">
+                <!-- 左列：ホームチーム選手 -->
+                <div class="space-y-2">
+                    <div id="colHomeHeader" class="px-2.5 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-black flex items-center justify-between shadow-xs">
+                        <span id="colHomeTitle" class="truncate">チームA</span>
+                        <span id="colHomeCount" class="text-[10px] bg-blue-800/70 px-1.5 py-0.5 rounded-md shrink-0">0名</span>
+                    </div>
+                    <div id="homePlayerCardsList" class="space-y-2">
+                        <!-- JSで動的生成 -->
+                    </div>
+                </div>
+
+                <!-- 右列：アウェイチーム選手 -->
+                <div class="space-y-2">
+                    <div id="colAwayHeader" class="px-2.5 py-1.5 rounded-xl bg-orange-500 text-white text-xs font-black flex items-center justify-between shadow-xs">
+                        <span id="colAwayTitle" class="truncate">チームB</span>
+                        <span id="colAwayCount" class="text-[10px] bg-orange-700/70 px-1.5 py-0.5 rounded-md shrink-0">0名</span>
+                    </div>
+                    <div id="awayPlayerCardsList" class="space-y-2">
+                        <!-- JSで動的生成 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- 空状態 -->
+            <div id="emptyCountState" class="hidden px-6 py-16 text-center">
+                <p class="text-slate-500 font-bold mb-2">表示できるチーム・選手がいません</p>
+                <p class="text-xs text-slate-400 mb-5">「チーム・選手管理」タブからチームと選手を登録してください。</p>
+                <button onclick="switchTab('manage')" class="bg-slate-900 text-white font-bold text-sm px-5 py-3.5 rounded-xl shadow active:scale-95 transition">
+                    チーム・選手を登録する
+                </button>
+            </div>
+        </section>
+
+        <!-- ==================== 2. ランキング画面 ==================== -->
+        <section id="view-ranking" class="hidden px-3 pt-3 space-y-4">
+            <!-- 個人 / チーム 切り替え & コピーボタン -->
+            <div class="bg-white p-2 rounded-2xl shadow-sm border border-slate-200 flex items-center justify-between gap-2">
+                <div class="flex bg-slate-100 p-1 rounded-xl flex-1">
+                    <button id="rankTabIndividual" onclick="switchRankMode('individual')" class="flex-1 py-2.5 text-xs font-extrabold rounded-lg bg-slate-900 text-white shadow-sm transition">
+                        個人得点王
+                    </button>
+                    <button id="rankTabTeam" onclick="switchRankMode('team')" class="flex-1 py-2.5 text-xs font-extrabold rounded-lg text-slate-600 transition">
+                        チーム総得点
+                    </button>
+                </div>
+                <button onclick="copyRankingText()" class="bg-orange-500 hover:bg-orange-600 active:scale-95 text-white font-bold text-xs px-3 py-3 rounded-xl shadow-sm flex items-center gap-1.5 transition shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <span>LINE用コピー</span>
+                </button>
+            </div>
+
+            <!-- ランキングリスト表示領域 -->
+            <div id="rankingListContainer" class="space-y-2">
+                <!-- JSで動的生成 -->
+            </div>
+        </section>
+
+        <!-- ==================== 3. チーム・選手管理画面 ==================== -->
+        <section id="view-manage" class="hidden px-3 pt-3 space-y-4">
+
+            <!-- 画像（写真・スクショ）からメンバー表を読み取り -->
+            <div class="bg-white rounded-2xl p-4 shadow-sm border-2 border-indigo-200">
+                <div class="flex items-center justify-between mb-1">
+                    <h2 class="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                        <span class="w-2 h-4 bg-indigo-600 rounded-full inline-block"></span>
+                        メンバー表の画像から自動読み取り
+                    </h2>
+                    <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">AI OCR</span>
+                </div>
+                <p class="text-[11px] text-slate-500 mb-3 leading-relaxed">
+                    紙のメンバー表の写真やLINE・Excelのスクリーンショットから、背番号・選手名・チーム名を自動で読み取ります（人数は何人でもOK）。
+                </p>
+
+                <!-- 読み取り先チーム設定 -->
+                <div class="mb-3">
+                    <label for="ocrTargetTeamSelect" class="block text-xs font-bold text-slate-700 mb-1">登録先チームの指定</label>
+                    <select id="ocrTargetTeamSelect" class="w-full h-11 px-3 rounded-xl border border-slate-300 text-xs font-bold bg-slate-50 text-slate-800 focus:outline-none focus:border-indigo-600">
+                        <option value="AUTO">画像内のチーム名も自動で判別する（複数チーム可）</option>
+                        <!-- JSで既存チーム選択肢を追加 -->
+                    </select>
+                </div>
+
+                <!-- 画像アップロードボタン -->
+                <label class="w-full h-14 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-extrabold text-sm rounded-xl shadow flex items-center justify-center gap-2 cursor-pointer transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+                        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                        <circle cx="12" cy="13" r="4"></circle>
+                    </svg>
+                    <span>写真撮影 / 画像を選んで読み取る</span>
+                    <input type="file" id="ocrImageInput" accept="image/*" onchange="handleOcrImageUpload(event)" class="hidden">
+                </label>
+
+                <!-- ローディング表示 -->
+                <div id="ocrLoadingBox" class="hidden mt-3 p-4 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center gap-3">
+                    <div class="w-6 h-6 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin shrink-0"></div>
+                    <div>
+                        <p class="text-xs font-black text-indigo-900">画像を解析しています...</p>
+                        <p class="text-[11px] text-indigo-600">背番号・選手名を抽出中です（数秒かかります）</p>
+                    </div>
+                </div>
+
+                <!-- 読み取り結果プレビュー＆修正エリア -->
+                <div id="ocrResultBox" class="hidden mt-3 pt-3 border-t border-slate-200 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-black text-emerald-700 flex items-center gap-1">
+                            ✓ 読み取り完了（内容を確認・修正できます）
+                        </span>
+                        <button type="button" onclick="clearOcrResult()" class="text-[11px] font-bold text-slate-400 hover:text-slate-600">閉じる</button>
+                    </div>
+                    <img id="ocrPreviewThumb" alt="読み取り画像プレビュー" class="max-h-36 w-auto mx-auto rounded-lg border border-slate-200 object-contain hidden">
+                    <p class="text-[10px] text-slate-500 font-bold">
+                        書式：「チーム名, 背番号, 選手名」または「チーム名, 選手名」（1行1名）
+                    </p>
+                    <textarea id="ocrResultTextarea" rows="6" class="w-full p-2.5 rounded-xl border border-indigo-300 bg-indigo-50/30 text-xs font-bold text-slate-900 focus:outline-none focus:border-indigo-600"></textarea>
+                    <button type="button" onclick="applyOcrResultImport()" class="w-full h-12 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-extrabold text-sm rounded-xl shadow transition">
+                        この内容で選手を一括登録する
+                    </button>
+                </div>
+            </div>
+
+            <!-- チーム管理（チーム名編集・新規追加・削除） -->
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+                <h2 class="text-sm font-black text-slate-800 mb-1 flex items-center gap-1.5">
+                    <span class="w-2 h-4 bg-emerald-600 rounded-full inline-block"></span>
+                    チーム一覧・チーム名編集 (<span id="manageTeamTotal">0</span>チーム)
+                </h2>
+                <p class="text-[11px] text-slate-500 mb-3">
+                    各チームの人数制限はありません。チーム名を変更すると自動反映されます。
+                </p>
+
+                <!-- 新規チーム追加 -->
+                <form onsubmit="handleAddTeam(event)" class="flex gap-2 mb-3">
+                    <input type="text" id="inputNewTeamName" required placeholder="新しいチーム名（例: チームG）" class="flex-1 h-11 px-3 rounded-xl border border-slate-300 text-xs font-bold focus:outline-none focus:border-slate-900 bg-slate-50">
+                    <button type="submit" class="h-11 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-extrabold text-xs rounded-xl shrink-0 shadow-xs transition">
+                        ＋ チーム追加
+                    </button>
+                </form>
+
+                <!-- チーム編集リスト -->
+                <div id="manageTeamList" class="space-y-2">
+                    <!-- JSで動的生成 -->
+                </div>
+            </div>
+
+            <!-- 個別追加フォーム -->
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+                <h2 class="text-sm font-black text-slate-800 mb-3 flex items-center gap-1.5">
+                    <span class="w-2 h-4 bg-orange-500 rounded-full inline-block"></span>
+                    選手を1名ずつ追加
+                </h2>
+                <form onsubmit="handleAddSinglePlayer(event)" class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">所属チーム <span class="text-red-500">*</span></label>
+                        <select id="selectManageTeam" required class="w-full h-12 px-3.5 rounded-xl border border-slate-300 text-sm font-bold focus:outline-none focus:border-slate-900 bg-slate-50">
+                            <!-- JSで動的生成 -->
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2.5">
+                        <div class="col-span-1">
+                            <label class="block text-xs font-bold text-slate-600 mb-1">背番号</label>
+                            <input type="text" id="inputJerseyNumber" inputmode="numeric" placeholder="例: 4" class="w-full h-12 px-3 rounded-xl border border-slate-300 text-sm font-bold focus:outline-none focus:border-slate-900 bg-slate-50">
+                        </div>
+                        <div class="col-span-2">
+                            <label class="block text-xs font-bold text-slate-600 mb-1">選手名 <span class="text-red-500">*</span></label>
+                            <input type="text" id="inputPlayerName" required placeholder="例: 佐藤 健太" class="w-full h-12 px-3.5 rounded-xl border border-slate-300 text-sm font-bold focus:outline-none focus:border-slate-900 bg-slate-50">
+                        </div>
+                    </div>
+                    <button type="submit" class="w-full h-14 bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-extrabold text-sm rounded-xl shadow transition">
+                        ＋ 選手を追加する
+                    </button>
+                </form>
+            </div>
+
+            <!-- テキスト一括追加フォーム -->
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+                <h2 class="text-sm font-black text-slate-800 mb-1 flex items-center gap-1.5">
+                    <span class="w-2 h-4 bg-blue-600 rounded-full inline-block"></span>
+                    テキスト貼り付けで一括登録
+                </h2>
+                <p class="text-[11px] text-slate-500 mb-2.5">
+                    「チーム名, 背番号, 選手名」または「チーム名, 選手名」を1行ずつ貼り付けてください（未登録のチーム名があれば自動作成されます）。
+                </p>
+                <textarea id="bulkInputArea" rows="4" placeholder="チームA, 1, 田中&#10;チームA, 2, 鈴木&#10;チームB, 5, 高橋" class="w-full p-3 rounded-xl border border-slate-300 text-xs font-medium focus:outline-none focus:border-slate-900 bg-slate-50 mb-2.5"></textarea>
+                <button onclick="handleBulkImport()" class="w-full h-14 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-extrabold text-sm rounded-xl shadow transition">
+                    まとめて登録する
+                </button>
+            </div>
+
+            <!-- 登録済み選手リスト（チーム別フィルタ＆削除用） -->
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+                <div class="flex items-center justify-between mb-3 gap-2">
+                    <h2 class="text-sm font-black text-slate-800 flex items-center gap-1.5 shrink-0">
+                        <span class="w-2 h-4 bg-slate-700 rounded-full inline-block"></span>
+                        選手一覧 (<span id="managePlayerTotal">0</span>名)
+                    </h2>
+                    <select id="filterManageTeamSelect" onchange="renderManagePlayerListOnly()" class="h-9 px-2.5 rounded-lg border border-slate-300 text-xs font-bold bg-slate-50 text-slate-700">
+                        <option value="ALL">すべてのチーム</option>
+                    </select>
+                </div>
+                <div id="managePlayerList" class="divide-y divide-slate-100">
+                    <!-- JSで動的生成 -->
+                </div>
+            </div>
+
+            <!-- 大会リセット・データバックアップ -->
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+                <h2 class="text-sm font-black text-slate-800">データ管理・初期化</h2>
+                
+                <div class="grid grid-cols-1 gap-2.5">
+                    <button onclick="confirmAction('全選手の大会累計得点と試合スコアを 0点 にリセットしますか？（チーム・選手名簿は残ります）', resetAllScores)" class="w-full h-14 bg-orange-50 border-2 border-orange-200 text-orange-700 font-extrabold text-sm rounded-xl active:scale-[0.99] transition">
+                        全得点を0点にリセット（名簿は維持）
+                    </button>
+                    <button onclick="confirmAction('すべてのデータを消去し、初期状態（チームA〜F）に戻しますか？', resetToDefault6Teams)" class="w-full h-14 bg-red-50 border-2 border-red-200 text-red-700 font-extrabold text-sm rounded-xl active:scale-[0.99] transition">
+                        全データリセット（6チーム初期状態に戻す）
+                    </button>
+                </div>
+
+                <!-- JSON バックアップ -->
+                <div class="pt-3 border-t border-slate-100">
+                    <p class="text-[11px] font-bold text-slate-500 mb-2">別端末への引き継ぎ・バックアップ（JSON）</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="exportJSON()" class="h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition">
+                            データを書き出し
+                        </button>
+                        <label class="h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center justify-center cursor-pointer transition">
+                            <span>データを読み込み</span>
+                            <input type="file" accept=".json" onchange="importJSON(event)" class="hidden">
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- トースト通知（Undoボタン付き） -->
+    <div id="toastContainer" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-md pointer-events-none transition-all duration-200 opacity-0 translate-y-3">
+        <div class="bg-slate-900/95 backdrop-blur text-white px-4 py-3 rounded-2xl shadow-xl border border-slate-700 flex items-center justify-between gap-3 pointer-events-auto">
+            <span id="toastMessage" class="text-xs font-bold leading-snug">メッセージ</span>
+            <button id="toastUndoBtn" onclick="executeUndo()" class="hidden bg-orange-500 hover:bg-orange-400 active:scale-95 text-white text-xs font-black px-3.5 py-2 rounded-xl shrink-0 transition">
+                元に戻す
+            </button>
+        </div>
+    </div>
+
+    <!-- カスタム確認モーダル（alert/confirm代替） -->
+    <div id="confirmModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+            <h3 class="text-base font-black text-slate-900 mb-2">確認</h3>
+            <p id="confirmModalText" class="text-sm text-slate-600 font-medium mb-5 leading-relaxed"></p>
+            <div class="grid grid-cols-2 gap-2.5">
+                <button onclick="closeConfirmModal()" class="h-12 bg-slate-100 text-slate-700 font-bold text-sm rounded-xl active:scale-95 transition">
+                    キャンセル
+                </button>
+                <button id="confirmModalOkBtn" class="h-12 bg-red-600 text-white font-extrabold text-sm rounded-xl shadow active:scale-95 transition">
+                    実行する
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 下部固定ナビゲーションバー（片手操作用・高さ確保） -->
+    <nav class="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 pb-safe shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
+        <div class="max-w-lg mx-auto grid grid-cols-3 h-20">
+            <button id="nav-count" onclick="switchTab('count')" class="flex flex-col items-center justify-center gap-1 text-orange-600 font-black transition active:bg-slate-50">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="8" x2="12" y2="16"></line>
+                    <line x1="8" y1="12" x2="16" y2="12"></line>
+                </svg>
+                <span class="text-xs">試合・得点カウント</span>
+            </button>
+            <button id="nav-ranking" onclick="switchTab('ranking')" class="flex flex-col items-center justify-center gap-1 text-slate-400 font-bold transition active:bg-slate-50">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
+                    <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
+                    <path d="M4 22h16"></path>
+                    <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
+                    <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
+                    <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
+                </svg>
+                <span class="text-xs">ランキング</span>
+            </button>
+            <button id="nav-manage" onclick="switchTab('manage')" class="flex flex-col items-center justify-center gap-1 text-slate-400 font-bold transition active:bg-slate-50">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                    <circle cx="9" cy="7" r="4"></circle>
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+                <span class="text-xs">チーム・選手管理</span>
+            </button>
+        </div>
+    </nav>
+
+    <script>
+        // ==================== 状態管理 & 定数 ====================
+        const STORAGE_KEY = 'volleyball_scorer_data_v3';
+        const GEMINI_PROXY_URL = '/.netlify/functions/gemini';
+        
+        // チームカラーパレット（体育館でも視認しやすいハイコントラスト配色）
+        const TEAM_COLORS = [
+            { bg: 'bg-blue-600', badgeBg: 'bg-blue-100', badgeText: 'text-blue-800' },
+            { bg: 'bg-orange-500', badgeBg: 'bg-orange-100', badgeText: 'text-orange-800' },
+            { bg: 'bg-emerald-600', badgeBg: 'bg-emerald-100', badgeText: 'text-emerald-800' },
+            { bg: 'bg-purple-600', badgeBg: 'bg-purple-100', badgeText: 'text-purple-800' },
+            { bg: 'bg-rose-600', badgeBg: 'bg-rose-100', badgeText: 'text-rose-800' },
+            { bg: 'bg-amber-500', badgeBg: 'bg-amber-100', badgeText: 'text-amber-900' },
+            { bg: 'bg-cyan-600', badgeBg: 'bg-cyan-100', badgeText: 'text-cyan-800' },
+            { bg: 'bg-indigo-600', badgeBg: 'bg-indigo-100', badgeText: 'text-indigo-800' }
+        ];
+
+        // 初期データ生成（6チーム：人数にバリエーションを持たせたサンプル）
+        function createDefaultData() {
+            const initialTeams = ['チームA', 'チームB', 'チームC', 'チームD', 'チームE', 'チームF'];
+            const sampleMembers = {
+                'チームA': ['佐藤 健太', '鈴木 翔太', '高橋 大輔', '田中 蓮', '伊藤 颯太', '渡辺 陸'],
+                'チームB': ['山本 陽向', '中村 樹', '小林 悠真', '加藤 湊', '吉田 朝陽', '山田 結翔', '佐々木 律'],
+                'チームC': ['山口 暖', '松本 碧', '井上 蒼', '木村 律', '林 悠人', '斎藤 新'],
+                'チームD': ['清水 瑛太', '山崎 湊斗', '森 陽斗', '池田 颯', '橋本 大和'],
+                'チームE': ['阿部 悠', '石川 慶', '山下 晴', '中島 凛', '石井 奏汰', '小川 拓海'],
+                'チームF': ['前田 智也', '藤田 健', '後藤 翼', '岡田 涼', '長谷川 誠', '村上 優']
+            };
+
+            const players = [];
+            let seq = 1;
+            initialTeams.forEach(team => {
+                const members = sampleMembers[team] || [];
+                members.forEach((name, idx) => {
+                    players.push({
+                        id: 'p_init_' + (seq++),
+                        team: team,
+                        number: String(idx + 1),
+                        name: name,
+                        score: 0
+                    });
+                });
+            });
+
+            return {
+                teams: initialTeams,
+                players: players,
+                matchup: {
+                    homeTeam: 'チームA',
+                    awayTeam: 'チームB',
+                    homeScore: 0,
+                    awayScore: 0
+                }
+            };
+        }
+
+        // アプリ全体の永続化ステート
+        let appState = createDefaultData();
+
+        // UI一時状態
+        let currentTab = 'count';
+        let rankMode = 'individual';   // 'individual' or 'team'
+        let undoStack = [];            // 最大10件保持: [{ type: 'player'|'teamOnly', playerId, side, delta, label }]
+        let toastTimer = null;
+        let pendingConfirmCallback = null;
+
+        // ==================== 初期化 & ストレージ保存 ====================
+        function initApp() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (parsed && Array.isArray(parsed.players)) {
+                        appState = {
+                            teams: Array.isArray(parsed.teams) && parsed.teams.length > 0
+                                ? parsed.teams
+                                : [...new Set(parsed.players.map(p => p.team))],
+                            players: parsed.players,
+                            matchup: parsed.matchup || {
+                                homeTeam: 'チームA',
+                                awayTeam: 'チームB',
+                                homeScore: 0,
+                                awayScore: 0
+                            }
+                        };
+                    }
+                }
+            } catch (e) {
+                console.warn('ローカルストレージの読み込みに失敗しました:', e);
+            }
+            syncMatchupSelection();
+            renderAll();
+        }
+
+        function saveToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (e) {
+                console.warn('ローカルストレージへの保存に失敗しました:', e);
+            }
+        }
+
+        function getUniqueTeams() {
+            const set = new Set(appState.teams);
+            appState.players.forEach(p => {
+                if (p.team) set.add(p.team);
+            });
+            return Array.from(set);
+        }
+
+        function getTeamColor(teamName) {
+            const teams = getUniqueTeams();
+            const idx = Math.max(0, teams.indexOf(teamName));
+            return TEAM_COLORS[idx % TEAM_COLORS.length];
+        }
+
+        function syncMatchupSelection() {
+            const teams = getUniqueTeams();
+            if (teams.length === 0) return;
+
+            if (!teams.includes(appState.matchup.homeTeam)) {
+                appState.matchup.homeTeam = teams[0];
+            }
+            if (!teams.includes(appState.matchup.awayTeam) || (teams.length > 1 && appState.matchup.awayTeam === appState.matchup.homeTeam)) {
+                const alternative = teams.find(t => t !== appState.matchup.homeTeam);
+                appState.matchup.awayTeam = alternative || teams[0];
+            }
+        }
+
+        function triggerHaptic(pattern) {
+            if (navigator.vibrate) {
+                try {
+                    navigator.vibrate(pattern);
+                } catch (_) {}
+            }
+        }
+
+        function escapeHTML(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function jsArg(str) {
+            return escapeHTML(JSON.stringify(String(str)));
+        }
+
+        // ==================== ナビゲーション ====================
+        function switchTab(tabName) {
+            currentTab = tabName;
+            const tabs = ['count', 'ranking', 'manage'];
+
+            tabs.forEach(t => {
+                const section = document.getElementById(`view-${t}`);
+                const navBtn = document.getElementById(`nav-${t}`);
+                if (!section || !navBtn) return;
+
+                if (t === tabName) {
+                    section.classList.remove('hidden');
+                    section.classList.add('block');
+                    navBtn.classList.remove('text-slate-400', 'font-bold');
+                    navBtn.classList.add('text-orange-600', 'font-black');
+                } else {
+                    section.classList.add('hidden');
+                    section.classList.remove('block');
+                    navBtn.classList.remove('text-orange-600', 'font-black');
+                    navBtn.classList.add('text-slate-400', 'font-bold');
+                }
+            });
+
+            renderAll();
+        }
+
+        // ==================== 試合・得点カウント機能 ====================
+        function handleMatchupChange(side, newTeam) {
+            if (side === 'home') {
+                if (newTeam === appState.matchup.awayTeam && appState.teams.length > 1) {
+                    appState.matchup.awayTeam = appState.matchup.homeTeam;
+                }
+                appState.matchup.homeTeam = newTeam;
+            } else {
+                if (newTeam === appState.matchup.homeTeam && appState.teams.length > 1) {
+                    appState.matchup.homeTeam = appState.matchup.awayTeam;
+                }
+                appState.matchup.awayTeam = newTeam;
+            }
+            appState.matchup.homeScore = 0;
+            appState.matchup.awayScore = 0;
+            undoStack = [];
+            saveToStorage();
+            renderCountView();
+            showToast(`対戦カード変更：${appState.matchup.homeTeam} vs ${appState.matchup.awayTeam}`);
+        }
+
+        // 選手タップ時の得点処理（個人得点 + 試合セットスコア連動）
+        function changePlayerAndMatchScore(playerId, side, delta, isUndo = false) {
+            const player = appState.players.find(p => p.id === playerId);
+            if (!player) return;
+
+            if (delta < 0 && player.score <= 0) {
+                showToast('この選手はすでに0点です');
+                return;
+            }
+
+            player.score = Math.max(0, player.score + delta);
+            if (side === 'home') {
+                appState.matchup.homeScore = Math.max(0, appState.matchup.homeScore + delta);
+            } else if (side === 'away') {
+                appState.matchup.awayScore = Math.max(0, appState.matchup.awayScore + delta);
+            }
+
+            saveToStorage();
+            triggerHaptic(delta > 0 ? 30 : [15, 30, 15]);
+
+            renderHeaderStats();
+            renderCountView(playerId, side);
+
+            if (!isUndo) {
+                pushUndo({
+                    type: 'player',
+                    playerId: player.id,
+                    side: side,
+                    delta: delta,
+                    label: player.name
+                });
+                const actionText = delta > 0 ? '+1点' : '-1点';
+                showToast(`${player.name} ${actionText}（累計 ${player.score}点）`, true);
+            }
+        }
+
+        // 相手ミス等によるチームスコア単体の増減
+        function changeMatchTeamScore(side, delta, isUndo = false) {
+            const targetKey = side === 'home' ? 'homeScore' : 'awayScore';
+            const teamName = side === 'home' ? appState.matchup.homeTeam : appState.matchup.awayTeam;
+
+            if (delta < 0 && appState.matchup[targetKey] <= 0) {
+                showToast('試合スコアはすでに0点です');
+                return;
+            }
+
+            appState.matchup[targetKey] = Math.max(0, appState.matchup[targetKey] + delta);
+            saveToStorage();
+            triggerHaptic(delta > 0 ? 25 : [15, 25, 15]);
+
+            renderCountView(null, side);
+
+            if (!isUndo) {
+                pushUndo({
+                    type: 'teamOnly',
+                    side: side,
+                    delta: delta,
+                    label: `${teamName}（試合スコア）`
+                });
+                const actionText = delta > 0 ? '+1点（相手ミス）' : '-1点';
+                showToast(`${teamName} 試合スコア ${actionText}`, true);
+            }
+        }
+
+        function resetMatchScore() {
+            appState.matchup.homeScore = 0;
+            appState.matchup.awayScore = 0;
+            undoStack = [];
+            saveToStorage();
+            renderCountView();
+            showToast('試合スコアを 0 - 0 にリセットしました');
+        }
+
+        function pushUndo(action) {
+            undoStack.push(action);
+            if (undoStack.length > 10) undoStack.shift();
+        }
+
+        function executeUndo() {
+            const action = undoStack.pop();
+            if (!action) return;
+
+            if (action.type === 'player') {
+                changePlayerAndMatchScore(action.playerId, action.side, -action.delta, true);
+            } else if (action.type === 'teamOnly') {
+                changeMatchTeamScore(action.side, -action.delta, true);
+            }
+            showToast(`${action.label} の直前の操作を取り消しました`, undoStack.length > 0);
+        }
+
+        // ==================== 画像読み取り（Gemini Vision OCR プロキシ経由）機能 ====================
+        async function handleOcrImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const loadingBox = document.getElementById('ocrLoadingBox');
+            const resultBox = document.getElementById('ocrResultBox');
+            const previewThumb = document.getElementById('ocrPreviewThumb');
+            const targetTeamVal = document.getElementById('ocrTargetTeamSelect').value;
+
+            loadingBox.classList.remove('hidden');
+            resultBox.classList.add('hidden');
+
+            try {
+                // 画像をリサイズ＆JPEG圧縮して高速・高精度に送信
+                const base64Data = await compressImageToBase64(file, 1400, 0.85);
+                previewThumb.src = `data:image/jpeg;base64,${base64Data}`;
+                previewThumb.classList.remove('hidden');
+
+                const extractedLines = await callGeminiVisionForRoster(base64Data, targetTeamVal);
+
+                if (extractedLines && extractedLines.trim().length > 0) {
+                    document.getElementById('ocrResultTextarea').value = extractedLines.trim();
+                    resultBox.classList.remove('hidden');
+                    showToast('画像からメンバーを読み取りました！内容を確認して登録してください');
+                } else {
+                    showToast('画像から選手名を読み取れませんでした。明るい写真でもう一度お試しください');
+                }
+            } catch (err) {
+                console.error('OCR処理エラー:', err);
+                const bulkArea = document.getElementById('bulkInputArea');
+                if (bulkArea) {
+                    bulkArea.classList.add('ring-2', 'ring-blue-500');
+                    setTimeout(() => bulkArea.classList.remove('ring-2', 'ring-blue-500'), 4000);
+                }
+                if (err && err.isProxyUnavailable) {
+                    showToast('画像OCRはNetlifyプロキシ設定後に利用できます。下の「テキスト貼り付けで一括登録」をご利用ください');
+                } else {
+                    showToast('画像の読み取りに失敗しました。通信環境や下の「テキスト一括登録」をご利用ください');
+                }
+            } finally {
+                loadingBox.classList.add('hidden');
+                event.target.value = '';
+            }
+        }
+
+        function compressImageToBase64(file, maxDimension, quality) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const img = new Image();
+                    img.onload = function() {
+                        let width = img.width;
+                        let height = img.height;
+
+                        if (width > maxDimension || height > maxDimension) {
+                            if (width > height) {
+                                height = Math.round((height * maxDimension) / width);
+                                width = maxDimension;
+                            } else {
+                                width = Math.round((width * maxDimension) / height);
+                                height = maxDimension;
+                            }
+                        }
+
+                        const canvas = document.createElement('canvas');
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, width, height);
+
+                        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+                        const base64 = dataUrl.split(',')[1];
+                        resolve(base64);
+                    };
+                    img.onerror = reject;
+                    img.src = e.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function callGeminiVisionForRoster(base64ImageData, targetTeamVal) {
+            const apiUrl = GEMINI_PROXY_URL;
+
+            const defaultTeamName = appState.teams[0] || 'チームA';
+            const teamInstruction = targetTeamVal === 'AUTO'
+                ? `画像内にチーム名が記載されている場合はそのチーム名を使用してください。チーム名の記載がない場合は「${defaultTeamName}」としてください。`
+                : `すべての行のチーム名は必ず「${targetTeamVal}」にしてください。`;
+
+            const prompt = `あなたはバレーボール大会の運営アシスタントです。
+添付されたメンバー表（名簿・エントリーシート・スクリーンショット・手書きメモ）の画像から、登録されている選手全員の情報を抽出してください。
+人数は何人でも構いません（1人〜何十人でも全員抽出してください）。
+
+【出力ルール】
+1. 1行につき1名の選手を出力してください。
+2. フォーマットは必ず以下のいずれかにしてください（余計な説明文・見出し・記号は一切出力しないこと）：
+   - 背番号がある場合: チーム名, 背番号, 選手名
+   - 背番号がない場合: チーム名, 選手名
+3. ${teamInstruction}
+4. 背番号は数字のみ抽出してください（例: #4 や 4番 → 4）。
+5. 選手名の姓と名の間は半角スペース1つ程度に整えてください。`;
+
+            const payload = {
+                contents: [
+                    {
+                        role: "user",
+                        parts: [
+                            { text: prompt },
+                            {
+                                inlineData: {
+                                    mimeType: "image/jpeg",
+                                    data: base64ImageData
+                                }
+                            }
+                        ]
+                    }
+                ]
+            };
+
+            // 指数バックオフ付きリトライ（1s, 2s, 4s）
+            let delay = 1000;
+            for (let attempt = 0; attempt < 4; attempt++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        if (response.status === 404 || response.status === 405) {
+                            const proxyErr = new Error(`Proxy Not Found: ${response.status}`);
+                            proxyErr.isProxyUnavailable = true;
+                            throw proxyErr;
+                        }
+                        if ((response.status === 429 || response.status >= 500) && attempt < 3) {
+                            await new Promise(r => setTimeout(r, delay));
+                            delay *= 2;
+                            continue;
+                        }
+                        const errObj = new Error(`API Error: ${response.status}`);
+                        if (response.status === 500) errObj.isProxyUnavailable = true;
+                        throw errObj;
+                    }
+
+                    const result = await response.json();
+                    const text = result?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                    // コードブロック記法が含まれていた場合は除去
+                    return text.replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').trim();
+                } catch (err) {
+                    if (err && err.isProxyUnavailable) {
+                        throw err;
+                    }
+                    if (attempt < 3) {
+                        await new Promise(r => setTimeout(r, delay));
+                        delay *= 2;
+                        continue;
+                    }
+                    throw err;
+                }
+            }
+            return '';
+        }
+
+        function applyOcrResultImport() {
+            const textarea = document.getElementById('ocrResultTextarea');
+            const rawText = textarea.value.trim();
+            if (!rawText) {
+                showToast('登録するデータが空です');
+                return;
+            }
+            const addedCount = parseAndAddRosterLines(rawText);
+            if (addedCount > 0) {
+                clearOcrResult();
+                syncMatchupSelection();
+                saveToStorage();
+                renderAll();
+                showToast(`画像から ${addedCount}名の選手を登録しました！`);
+            } else {
+                showToast('形式を読み取れませんでした。「チーム名, 背番号, 選手名」の形式で修正してください');
+            }
+        }
+
+        function clearOcrResult() {
+            document.getElementById('ocrResultTextarea').value = '';
+            document.getElementById('ocrResultBox').classList.add('hidden');
+            document.getElementById('ocrPreviewThumb').classList.add('hidden');
+        }
+
+        // ==================== ランキング機能 ====================
+        function switchRankMode(mode) {
+            rankMode = mode;
+            const btnInd = document.getElementById('rankTabIndividual');
+            const btnTeam = document.getElementById('rankTabTeam');
+
+            if (mode === 'individual') {
+                btnInd.className = 'flex-1 py-2.5 text-xs font-extrabold rounded-lg bg-slate-900 text-white shadow-sm transition';
+                btnTeam.className = 'flex-1 py-2.5 text-xs font-extrabold rounded-lg text-slate-600 transition';
+            } else {
+                btnTeam.className = 'flex-1 py-2.5 text-xs font-extrabold rounded-lg bg-slate-900 text-white shadow-sm transition';
+                btnInd.className = 'flex-1 py-2.5 text-xs font-extrabold rounded-lg text-slate-600 transition';
+            }
+            renderRankingView();
+        }
+
+        function getRankedIndividuals() {
+            const sorted = [...appState.players].sort((a, b) => b.score - a.score);
+            let currentRank = 1;
+            return sorted.map((p, index) => {
+                if (index > 0 && p.score < sorted[index - 1].score) {
+                    currentRank = index + 1;
+                }
+                return { ...p, rank: currentRank };
+            });
+        }
+
+        function getRankedTeams() {
+            const teamMap = new Map();
+            appState.teams.forEach(t => {
+                teamMap.set(t, { team: t, score: 0, memberCount: 0 });
+            });
+            appState.players.forEach(p => {
+                const current = teamMap.get(p.team) || { team: p.team, score: 0, memberCount: 0 };
+                current.score += p.score;
+                current.memberCount += 1;
+                teamMap.set(p.team, current);
+            });
+            const sorted = Array.from(teamMap.values()).sort((a, b) => b.score - a.score);
+            let currentRank = 1;
+            return sorted.map((t, index) => {
+                if (index > 0 && t.score < sorted[index - 1].score) {
+                    currentRank = index + 1;
+                }
+                return { ...t, rank: currentRank };
+            });
+        }
+
+        function copyRankingText() {
+            if (appState.players.length === 0) {
+                showToast('コピーするデータがありません');
+                return;
+            }
+
+            let lines = [];
+            if (rankMode === 'individual') {
+                lines.push('🏐【大会 得点王ランキング】');
+                const ranked = getRankedIndividuals();
+                ranked.forEach(p => {
+                    const medal = p.score > 0 ? (p.rank === 1 ? '🥇' : p.rank === 2 ? '🥈' : p.rank === 3 ? '🥉' : '') : '';
+                    const numStr = p.number ? `#${p.number} ` : '';
+                    lines.push(`${medal}${p.rank}位 ${numStr}${p.name}（${p.team}） ${p.score}点`);
+                });
+            } else {
+                lines.push('🏐【大会 チーム別総得点】');
+                const rankedTeams = getRankedTeams();
+                rankedTeams.forEach(t => {
+                    const medal = t.score > 0 ? (t.rank === 1 ? '🥇' : t.rank === 2 ? '🥈' : t.rank === 3 ? '🥉' : '') : '';
+                    lines.push(`${medal}${t.rank}位 ${t.team} ${t.score}点`);
+                });
+            }
+
+            const textToCopy = lines.join('\n');
+
+            const done = () => showToast('LINE用ランキングをコピーしました！そのまま貼り付けできます');
+            const fallback = () => {
+                const ta = document.createElement('textarea');
+                ta.value = textToCopy;
+                ta.style.cssText = 'position:fixed;opacity:0';
+                document.body.appendChild(ta);
+                ta.focus();
+                ta.select();
+                let ok = false;
+                try { ok = document.execCommand('copy'); } catch (_) {}
+                document.body.removeChild(ta);
+                ok ? done() : showToast('コピーに失敗しました');
+            };
+
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(textToCopy).then(done).catch(fallback);
+            } else {
+                fallback();
+            }
+        }
+
+        // ==================== チーム・選手管理機能 ====================
+        function handleAddTeam(e) {
+            e.preventDefault();
+            const input = document.getElementById('inputNewTeamName');
+            const newTeam = input.value.trim();
+            if (!newTeam) return;
+
+            if (appState.teams.includes(newTeam)) {
+                showToast('すでに同じ名前のチームが存在します');
+                return;
+            }
+
+            appState.teams.push(newTeam);
+            input.value = '';
+            syncMatchupSelection();
+            saveToStorage();
+            renderAll();
+            showToast(`「${newTeam}」を追加しました`);
+        }
+
+        function renameTeam(oldName, newNameRaw) {
+            const newName = newNameRaw.trim();
+            if (!newName || newName === oldName) {
+                renderManageView();
+                return;
+            }
+            if (appState.teams.includes(newName)) {
+                showToast('同じ名前のチームがすでに存在します');
+                renderManageView();
+                return;
+            }
+
+            appState.teams = appState.teams.map(t => (t === oldName ? newName : t));
+            appState.players.forEach(p => {
+                if (p.team === oldName) p.team = newName;
+            });
+            if (appState.matchup.homeTeam === oldName) appState.matchup.homeTeam = newName;
+            if (appState.matchup.awayTeam === oldName) appState.matchup.awayTeam = newName;
+
+            saveToStorage();
+            renderAll();
+            showToast(`「${oldName}」を「${newName}」に変更しました`);
+        }
+
+        function deleteTeam(teamName) {
+            appState.teams = appState.teams.filter(t => t !== teamName);
+            appState.players = appState.players.filter(p => p.team !== teamName);
+            syncMatchupSelection();
+            saveToStorage();
+            renderAll();
+            showToast(`「${teamName}」と所属選手を削除しました`);
+        }
+
+        function handleAddSinglePlayer(e) {
+            e.preventDefault();
+            const teamSelect = document.getElementById('selectManageTeam');
+            const numInput = document.getElementById('inputJerseyNumber');
+            const nameInput = document.getElementById('inputPlayerName');
+
+            const team = teamSelect.value;
+            const number = numInput.value.trim();
+            const name = nameInput.value.trim();
+
+            if (!team || !name) {
+                showToast('所属チームと選手名を入力してください');
+                return;
+            }
+
+            appState.players.push({
+                id: 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                team,
+                number,
+                name,
+                score: 0
+            });
+
+            saveToStorage();
+            numInput.value = '';
+            nameInput.value = '';
+            nameInput.focus();
+
+            renderAll();
+            showToast(`${team} に ${name} を追加しました`);
+        }
+
+        function parseAndAddRosterLines(rawText) {
+            const lines = rawText.split(/\r?\n/);
+            let addedCount = 0;
+
+            lines.forEach((line, idx) => {
+                const trimmed = line.trim();
+                if (!trimmed) return;
+
+                const parts = trimmed.split(/[,，\t]+/).map(s => s.trim()).filter(Boolean);
+                
+                let team = '';
+                let number = '';
+                let name = '';
+
+                if (parts.length >= 3) {
+                    team = parts[0];
+                    number = parts[1].replace(/^[#＃No\.]+/i, '');
+                    name = parts.slice(2).join(' ');
+                } else if (parts.length === 2) {
+                    team = parts[0];
+                    name = parts[1];
+                } else {
+                    const spaceParts = trimmed.split(/[\s　]+/).filter(Boolean);
+                    if (spaceParts.length >= 3) {
+                        team = spaceParts[0];
+                        number = spaceParts[1].replace(/^[#＃No\.]+/i, '');
+                        name = spaceParts.slice(2).join(' ');
+                    } else if (spaceParts.length === 2) {
+                        team = spaceParts[0];
+                        name = spaceParts[1];
+                    }
+                }
+
+                if (team && name) {
+                    if (!appState.teams.includes(team)) {
+                        appState.teams.push(team);
+                    }
+                    appState.players.push({
+                        id: 'p_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 5),
+                        team,
+                        number,
+                        name,
+                        score: 0
+                    });
+                    addedCount++;
+                }
+            });
+
+            return addedCount;
+        }
+
+        function handleBulkImport() {
+            const area = document.getElementById('bulkInputArea');
+            const rawText = area.value.trim();
+            if (!rawText) {
+                showToast('登録するテキストを入力してください');
+                return;
+            }
+
+            const addedCount = parseAndAddRosterLines(rawText);
+
+            if (addedCount > 0) {
+                area.value = '';
+                syncMatchupSelection();
+                saveToStorage();
+                renderAll();
+                showToast(`${addedCount}名の選手を一括登録しました`);
+            } else {
+                showToast('形式を読み取れませんでした。「チーム名, 背番号, 選手名」の形式で入力してください');
+            }
+        }
+
+        function deletePlayer(playerId) {
+            const target = appState.players.find(p => p.id === playerId);
+            if (!target) return;
+            appState.players = appState.players.filter(p => p.id !== playerId);
+            saveToStorage();
+            renderAll();
+            showToast(`${target.name} を削除しました`);
+        }
+
+        function resetAllScores() {
+            appState.players.forEach(p => p.score = 0);
+            appState.matchup.homeScore = 0;
+            appState.matchup.awayScore = 0;
+            undoStack = [];
+            saveToStorage();
+            renderAll();
+            showToast('全選手の得点と試合スコアを0点にリセットしました');
+        }
+
+        function resetToDefault6Teams() {
+            appState = createDefaultData();
+            undoStack = [];
+            saveToStorage();
+            renderAll();
+            showToast('6チーム（チームA〜F）の初期状態に戻しました');
+        }
+
+        // JSON エクスポート / インポート
+        function exportJSON() {
+            const dataStr = JSON.stringify(appState, null, 2);
+            const blob = new Blob([dataStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const dateStr = new Date().toISOString().slice(0, 10);
+            a.href = url;
+            a.download = `volleyball_scores_${dateStr}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('バックアップファイルを保存しました');
+        }
+
+        function importJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    if (parsed && Array.isArray(parsed.players)) {
+                        appState.players = parsed.players;
+                        appState.teams = Array.isArray(parsed.teams) && parsed.teams.length > 0
+                            ? parsed.teams
+                            : [...new Set(parsed.players.map(p => p.team))];
+                        if (parsed.matchup) {
+                            appState.matchup = parsed.matchup;
+                        }
+                        syncMatchupSelection();
+                        saveToStorage();
+                        renderAll();
+                        showToast('データを復元しました');
+                    } else {
+                        showToast('無効なファイル形式です');
+                    }
+                } catch (err) {
+                    showToast('ファイルの読み込みに失敗しました');
+                }
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        // ==================== UI レンダリング ====================
+        function renderAll() {
+            renderHeaderStats();
+            if (currentTab === 'count') renderCountView();
+            if (currentTab === 'ranking') renderRankingView();
+            if (currentTab === 'manage') renderManageView();
+        }
+
+        function renderHeaderStats() {
+            const total = appState.players.reduce((sum, p) => sum + p.score, 0);
+            document.getElementById('totalTournamentPoints').textContent = total;
+        }
+
+        function renderCountView(popPlayerId = null, popSide = null) {
+            syncMatchupSelection();
+            const teams = getUniqueTeams();
+            const gridEl = document.getElementById('matchupPlayersGrid');
+            const emptyEl = document.getElementById('emptyCountState');
+
+            if (teams.length === 0) {
+                gridEl.classList.add('hidden');
+                emptyEl.classList.remove('hidden');
+                return;
+            }
+            gridEl.classList.remove('hidden');
+            emptyEl.classList.add('hidden');
+
+            const homeTeam = appState.matchup.homeTeam;
+            const awayTeam = appState.matchup.awayTeam;
+
+            // プルダウン選択肢生成
+            const homeSelect = document.getElementById('selectHomeTeam');
+            const awaySelect = document.getElementById('selectAwayTeam');
+
+            homeSelect.innerHTML = teams.map(t =>
+                `<option value="${escapeHTML(t)}" ${t === homeTeam ? 'selected' : ''}>${escapeHTML(t)}</option>`
+            ).join('');
+
+            awaySelect.innerHTML = teams.map(t =>
+                `<option value="${escapeHTML(t)}" ${t === awayTeam ? 'selected' : ''}>${escapeHTML(t)}</option>`
+            ).join('');
+
+            // スコアボード更新
+            document.getElementById('sbHomeName').textContent = homeTeam;
+            document.getElementById('sbAwayName').textContent = awayTeam;
+
+            const sbHomeScoreEl = document.getElementById('sbHomeScore');
+            const sbAwayScoreEl = document.getElementById('sbAwayScore');
+            sbHomeScoreEl.textContent = appState.matchup.homeScore;
+            sbAwayScoreEl.textContent = appState.matchup.awayScore;
+
+            if (popSide === 'home') {
+                sbHomeScoreEl.classList.remove('animate-pop');
+                void sbHomeScoreEl.offsetWidth;
+                sbHomeScoreEl.classList.add('animate-pop');
+            } else if (popSide === 'away') {
+                sbAwayScoreEl.classList.remove('animate-pop');
+                void sbAwayScoreEl.offsetWidth;
+                sbAwayScoreEl.classList.add('animate-pop');
+            }
+
+            // 左右2列の選手リスト描画（人数制限なし）
+            const homePlayers = appState.players.filter(p => p.team === homeTeam);
+            const awayPlayers = appState.players.filter(p => p.team === awayTeam);
+
+            document.getElementById('colHomeTitle').textContent = homeTeam;
+            document.getElementById('colHomeCount').textContent = `${homePlayers.length}名`;
+            document.getElementById('colAwayTitle').textContent = awayTeam;
+            document.getElementById('colAwayCount').textContent = `${awayPlayers.length}名`;
+
+            document.getElementById('homePlayerCardsList').innerHTML = renderTeamColumnCards(homePlayers, 'home', popPlayerId);
+            document.getElementById('awayPlayerCardsList').innerHTML = renderTeamColumnCards(awayPlayers, 'away', popPlayerId);
+        }
+
+        function renderTeamColumnCards(players, side, popPlayerId) {
+            if (players.length === 0) {
+                return `<div class="bg-white rounded-2xl p-4 text-center border border-dashed border-slate-300 text-[11px] font-bold text-slate-400">選手未登録</div>`;
+            }
+
+            const accentBadge = side === 'home'
+                ? 'bg-blue-600 text-white'
+                : 'bg-orange-500 text-white';
+            const tapHighlight = side === 'home'
+                ? 'active:bg-blue-50'
+                : 'active:bg-orange-50';
+            const popText = side === 'home'
+                ? 'text-blue-600'
+                : 'text-orange-600';
+
+            return players.map(p => {
+                const isPop = p.id === popPlayerId;
+                return `
+                    <div class="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden flex flex-col transition active:scale-[0.98]">
+                        <!-- メイン領域（タップで個人+1 & チーム試合スコア+1） -->
+                        <button type="button" onclick="changePlayerAndMatchScore('${p.id}', '${side}', 1)"
+                            class="w-full p-2.5 text-left ${tapHighlight} transition flex flex-col justify-between min-h-[78px]">
+                            <div class="flex items-center justify-between gap-1 w-full mb-1">
+                                <span class="text-xs font-black text-slate-400">${p.number ? '#' + escapeHTML(p.number) : '選手'}</span>
+                                <span class="px-2 py-0.5 rounded-lg ${accentBadge} text-xs font-black shadow-2xs">+1</span>
+                            </div>
+                            <div class="text-sm font-black text-slate-900 leading-snug truncate w-full">
+                                ${escapeHTML(p.name)}
+                            </div>
+                        </button>
+
+                        <!-- フッター領域（累計得点表示 & 誤タップ修正 -1 ボタン） -->
+                        <div class="bg-slate-50 border-t border-slate-100 px-2.5 py-1.5 flex items-center justify-between">
+                            <button type="button" onclick="event.stopPropagation(); changePlayerAndMatchScore('${p.id}', '${side}', -1)"
+                                aria-label="${escapeHTML(p.name)}を1点減らす"
+                                class="h-7 px-2.5 rounded-lg bg-white hover:bg-slate-200 active:bg-slate-300 border border-slate-300 text-slate-600 text-xs font-black transition">
+                                -1
+                            </button>
+                            <div class="text-right">
+                                <span class="text-[10px] font-bold text-slate-400 mr-0.5">累計</span>
+                                <span class="text-base font-black text-slate-900 tabular-nums inline-block ${isPop ? 'animate-pop ' + popText : ''}">
+                                    ${p.score}
+                                </span>
+                                <span class="text-[10px] font-bold text-slate-500">点</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderRankingView() {
+            const container = document.getElementById('rankingListContainer');
+
+            if (appState.players.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-white rounded-2xl p-8 text-center border border-slate-200">
+                        <p class="text-sm font-bold text-slate-500">まだ選手が登録されていません</p>
+                    </div>
+                `;
+                return;
+            }
+
+            if (rankMode === 'individual') {
+                const ranked = getRankedIndividuals();
+                container.innerHTML = ranked.map(p => {
+                    const color = getTeamColor(p.team);
+                    const badge = getRankBadgeHTML(p.rank, p.score);
+                    const isTop3 = p.rank <= 3 && p.score > 0;
+                    return `
+                        <div class="bg-white rounded-2xl p-3.5 shadow-xs border ${isTop3 ? 'border-amber-300 bg-gradient-to-r from-amber-50/50 to-white' : 'border-slate-200'} flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-3 min-w-0">
+                                ${badge}
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-1.5 mb-0.5">
+                                        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded ${color.badgeBg} ${color.badgeText} truncate max-w-[120px]">
+                                            ${escapeHTML(p.team)}
+                                        </span>
+                                        ${p.number ? `<span class="text-xs font-bold text-slate-400">#${escapeHTML(p.number)}</span>` : ''}
+                                    </div>
+                                    <p class="text-base font-black text-slate-900 truncate">${escapeHTML(p.name)}</p>
+                                </div>
+                            </div>
+                            <div class="text-right shrink-0">
+                                <span class="text-2xl font-black text-slate-900 tabular-nums">${p.score}</span>
+                                <span class="text-xs font-bold text-slate-500 ml-0.5">点</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                const rankedTeams = getRankedTeams();
+                container.innerHTML = rankedTeams.map(t => {
+                    const color = getTeamColor(t.team);
+                    const badge = getRankBadgeHTML(t.rank, t.score);
+                    const isTop3 = t.rank <= 3 && t.score > 0;
+                    return `
+                        <div class="bg-white rounded-2xl p-4 shadow-xs border ${isTop3 ? 'border-amber-300 bg-gradient-to-r from-amber-50/50 to-white' : 'border-slate-200'} flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-3 min-w-0">
+                                ${badge}
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-2">
+                                        <span class="w-3 h-3 rounded-full ${color.bg} shrink-0"></span>
+                                        <p class="text-base font-black text-slate-900 truncate">${escapeHTML(t.team)}</p>
+                                    </div>
+                                    <p class="text-xs font-bold text-slate-400 mt-0.5">登録選手 ${t.memberCount}名</p>
+                                </div>
+                            </div>
+                            <div class="text-right shrink-0">
+                                <span class="text-2xl font-black text-slate-900 tabular-nums">${t.score}</span>
+                                <span class="text-xs font-bold text-slate-500 ml-0.5">点</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        function getRankBadgeHTML(rank, score) {
+            if (score > 0 && rank === 1) {
+                return `<div class="w-11 h-11 rounded-xl bg-amber-400 text-amber-950 font-black text-xs flex flex-col items-center justify-center shadow-xs shrink-0 leading-tight"><span class="text-sm">🥇</span><span>1位</span></div>`;
+            }
+            if (score > 0 && rank === 2) {
+                return `<div class="w-11 h-11 rounded-xl bg-slate-300 text-slate-800 font-black text-xs flex flex-col items-center justify-center shrink-0 leading-tight"><span class="text-sm">🥈</span><span>2位</span></div>`;
+            }
+            if (score > 0 && rank === 3) {
+                return `<div class="w-11 h-11 rounded-xl bg-amber-600/85 text-white font-black text-xs flex flex-col items-center justify-center shrink-0 leading-tight"><span class="text-sm">🥉</span><span>3位</span></div>`;
+            }
+            return `<div class="w-11 h-11 rounded-xl bg-slate-100 text-slate-500 font-extrabold text-sm flex items-center justify-center shrink-0">${rank}位</div>`;
+        }
+
+        function renderManageView() {
+            const teams = getUniqueTeams();
+            document.getElementById('manageTeamTotal').textContent = teams.length;
+
+            // 画像OCRの登録先チームプルダウン更新
+            const ocrSelect = document.getElementById('ocrTargetTeamSelect');
+            const prevOcrTarget = ocrSelect.value;
+            ocrSelect.innerHTML = `<option value="AUTO" ${prevOcrTarget === 'AUTO' ? 'selected' : ''}>画像内のチーム名も自動で判別する（複数チーム可）</option>` +
+                teams.map(t =>
+                    `<option value="${escapeHTML(t)}" ${t === prevOcrTarget ? 'selected' : ''}>「${escapeHTML(t)}」にまとめて登録</option>`
+                ).join('');
+
+            // チーム編集リスト描画
+            const teamListEl = document.getElementById('manageTeamList');
+            if (teams.length === 0) {
+                teamListEl.innerHTML = `<p class="text-xs font-bold text-slate-400 py-2">チームが登録されていません</p>`;
+            } else {
+                teamListEl.innerHTML = teams.map(team => {
+                    const color = getTeamColor(team);
+                    const memberCount = appState.players.filter(p => p.team === team).length;
+                    const escapedTeam = escapeHTML(team);
+                    return `
+                        <div class="flex items-center gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200">
+                            <span class="w-3 h-8 rounded-full ${color.bg} shrink-0"></span>
+                            <input type="text" value="${escapedTeam}"
+                                onchange="renameTeam(${jsArg(team)}, this.value)"
+                                aria-label="チーム名編集"
+                                class="flex-1 min-w-0 h-10 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-black text-slate-900 focus:outline-none focus:border-slate-900">
+                            <span class="text-[11px] font-bold text-slate-500 shrink-0">${memberCount}名</span>
+                            <button type="button" onclick="confirmAction(${jsArg('「' + team + '」と所属選手（' + memberCount + '名）を削除しますか？')}, () => deleteTeam(${jsArg(team)}))"
+                                class="h-10 px-2.5 rounded-lg bg-white hover:bg-red-50 border border-slate-200 text-slate-500 hover:text-red-600 font-bold text-xs shrink-0 transition">
+                                削除
+                            </button>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            // 選手追加フォームのチームプルダウン更新
+            const selectManageTeam = document.getElementById('selectManageTeam');
+            const prevSelected = selectManageTeam.value;
+            selectManageTeam.innerHTML = teams.map(t =>
+                `<option value="${escapeHTML(t)}" ${t === prevSelected ? 'selected' : ''}>${escapeHTML(t)}</option>`
+            ).join('');
+
+            // 選手一覧フィルタープルダウン更新
+            const filterSelect = document.getElementById('filterManageTeamSelect');
+            const prevFilter = filterSelect.value;
+            filterSelect.innerHTML = `<option value="ALL">すべてのチーム (${appState.players.length}名)</option>` +
+                teams.map(t => {
+                    const cnt = appState.players.filter(p => p.team === t).length;
+                    return `<option value="${escapeHTML(t)}" ${t === prevFilter ? 'selected' : ''}>${escapeHTML(t)} (${cnt}名)</option>`;
+                }).join('');
+
+            renderManagePlayerListOnly();
+        }
+
+        function renderManagePlayerListOnly() {
+            const filterVal = document.getElementById('filterManageTeamSelect').value;
+            const filtered = filterVal === 'ALL'
+                ? appState.players
+                : appState.players.filter(p => p.team === filterVal);
+
+            document.getElementById('managePlayerTotal').textContent = appState.players.length;
+            const listEl = document.getElementById('managePlayerList');
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = `<p class="py-6 text-center text-xs font-bold text-slate-400">該当する選手はいません</p>`;
+                return;
+            }
+
+            listEl.innerHTML = filtered.map(p => {
+                const color = getTeamColor(p.team);
+                return `
+                    <div class="py-3 flex items-center justify-between gap-2">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-[10px] font-extrabold px-2 py-0.5 rounded ${color.badgeBg} ${color.badgeText}">
+                                    ${escapeHTML(p.team)}
+                                </span>
+                                ${p.number ? `<span class="text-xs font-bold text-slate-400">#${escapeHTML(p.number)}</span>` : ''}
+                                <span class="text-xs font-extrabold text-orange-600 ml-1">${p.score}点</span>
+                            </div>
+                            <p class="text-sm font-black text-slate-800 mt-0.5 truncate">${escapeHTML(p.name)}</p>
+                        </div>
+                        <button onclick="confirmAction(${jsArg('「' + p.name + '」を削除しますか？')}, () => deletePlayer(${jsArg(p.id)}))"
+                            class="h-11 px-3.5 rounded-xl bg-slate-100 hover:bg-red-50 text-slate-500 hover:text-red-600 font-bold text-xs shrink-0 transition">
+                            削除
+                        </button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ==================== トースト & 確認モーダル ====================
+        function showToast(message, showUndo = false) {
+            const container = document.getElementById('toastContainer');
+            const msgEl = document.getElementById('toastMessage');
+            const undoBtn = document.getElementById('toastUndoBtn');
+
+            msgEl.textContent = message;
+            if (showUndo && undoStack.length > 0) {
+                undoBtn.textContent = undoStack.length > 1 ? `元に戻す (残り${undoStack.length}件)` : '元に戻す';
+                undoBtn.classList.remove('hidden');
+            } else {
+                undoBtn.classList.add('hidden');
+            }
+
+            container.classList.remove('opacity-0', 'translate-y-3', 'pointer-events-none');
+            
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                container.classList.add('opacity-0', 'translate-y-3', 'pointer-events-none');
+            }, showUndo ? 4500 : 2600);
+        }
+
+        function confirmAction(message, callback) {
+            const modal = document.getElementById('confirmModal');
+            document.getElementById('confirmModalText').textContent = message;
+            pendingConfirmCallback = callback;
+
+            const okBtn = document.getElementById('confirmModalOkBtn');
+            okBtn.onclick = () => {
+                closeConfirmModal();
+                if (pendingConfirmCallback) pendingConfirmCallback();
+            };
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirmModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        // ==================== PWA（スマホアプリ化・オフライン動作）設定 ====================
+        let deferredInstallPrompt = null;
+
+        function setupPWA() {
+            try {
+                // 1. オリジナルアプリアイコン（PNG DataURL）をCanvasで動的生成
+                const iconCanvas = document.createElement('canvas');
+                iconCanvas.width = 512;
+                iconCanvas.height = 512;
+                const ctx = iconCanvas.getContext('2d');
+
+                // 背景（ダークネイビー角丸）
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(0, 0, 512, 512);
+
+                // オレンジのアクセント円
+                ctx.beginPath();
+                ctx.arc(256, 236, 150, 0, Math.PI * 2);
+                ctx.fillStyle = '#f97316';
+                ctx.fill();
+
+                // バレーボールのライン描画
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 16;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.arc(256, 236, 150, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(140, 145);
+                ctx.quadraticCurveTo(256, 210, 395, 185);
+                ctx.moveTo(256, 236);
+                ctx.quadraticCurveTo(185, 290, 145, 345);
+                ctx.moveTo(315, 275);
+                ctx.quadraticCurveTo(260, 335, 200, 380);
+                ctx.stroke();
+
+                // 下部ラベル
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '900 44px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('得点王', 256, 452);
+
+                const iconDataUrl = iconCanvas.toDataURL('image/png');
+                const appleIconEl = document.getElementById('appleTouchIcon');
+                if (appleIconEl) appleIconEl.href = iconDataUrl;
+
+                // 2. Web App Manifest を動的生成して適用
+                const manifest = {
+                    name: 'バレーボール大会 得点王カウンター',
+                    short_name: '得点王',
+                    description: 'バレーボール大会の個人得点・試合スコアをリアルタイム集計するアプリ',
+                    start_url: location.href,
+                    display: 'standalone',
+                    background_color: '#0f172a',
+                    theme_color: '#0f172a',
+                    orientation: 'portrait',
+                    icons: [
+                        {
+                            src: iconDataUrl,
+                            sizes: '512x512',
+                            type: 'image/png',
+                            purpose: 'any maskable'
+                        }
+                    ]
+                };
+                const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+                const manifestUrl = URL.createObjectURL(manifestBlob);
+                const manifestLink = document.getElementById('pwaManifestLink');
+                if (manifestLink) manifestLink.href = manifestUrl;
+
+                // 3. オフラインキャッシュ用 Service Worker 登録（HTTPS / localhost環境時）
+                if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+                    const swCode = `
+                        const CACHE_NAME = 'vb-scorer-cache-v1';
+                        self.addEventListener('install', (e) => {
+                            self.skipWaiting();
+                            e.waitUntil(
+                                caches.open(CACHE_NAME).then((cache) => cache.addAll(['./']).catch(() => {}))
+                            );
+                        });
+                        self.addEventListener('activate', (e) => {
+                            e.waitUntil(self.clients.claim());
+                        });
+                        self.addEventListener('fetch', (e) => {
+                            if (e.request.method !== 'GET' || e.request.url.includes('/.netlify/functions/')) return;
+                            e.respondWith(
+                                fetch(e.request)
+                                    .then((res) => {
+                                        const clone = res.clone();
+                                        caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));
+                                        return res;
+                                    })
+                                    .catch(() => caches.match(e.request))
+                            );
+                        });
+                    `;
+                    const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                    const swUrl = URL.createObjectURL(swBlob);
+                    navigator.serviceWorker.register(swUrl).catch(() => {});
+                }
+
+                // 4. インストール案内バナー制御（スタンドアロン起動中なら非表示）
+                const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+                const isDismissed = sessionStorage.getItem('pwa_banner_dismissed') === '1';
+
+                if (!isStandalone && !isDismissed && (location.protocol === 'http:' || location.protocol === 'https:')) {
+                    const banner = document.getElementById('pwaInstallBanner');
+                    if (banner) banner.classList.remove('hidden');
+                }
+            } catch (e) {
+                console.warn('PWA初期化スキップ:', e);
+            }
+        }
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            const actionBtn = document.getElementById('pwaInstallActionBtn');
+            if (actionBtn) actionBtn.textContent = 'インストール';
+        });
+
+        function handlePwaInstallClick() {
+            if (deferredInstallPrompt) {
+                deferredInstallPrompt.prompt();
+                deferredInstallPrompt.userChoice.then(() => {
+                    deferredInstallPrompt = null;
+                    dismissPwaBanner();
+                });
+            } else {
+                // iPhone (Safari) 向け案内モーダル表示
+                const modal = document.getElementById('confirmModal');
+                document.getElementById('confirmModalText').innerHTML =
+                    '<strong>【アプリとしてホーム画面に追加する方法】</strong><br><br>' +
+                    '📱 <strong>iPhone (Safari)</strong><br>' +
+                    '画面下の共有ボタン（□に↑）をタップ →「ホーム画面に追加」を選択<br><br>' +
+                    '🤖 <strong>Android (Chrome)</strong><br>' +
+                    '右上の「︙」メニュー →「アプリをインストール」または「ホーム画面に追加」';
+                const okBtn = document.getElementById('confirmModalOkBtn');
+                okBtn.textContent = 'OK';
+                okBtn.className = 'h-12 bg-slate-900 text-white font-extrabold text-sm rounded-xl shadow active:scale-95 transition';
+                okBtn.onclick = () => {
+                    closeConfirmModal();
+                    okBtn.textContent = '実行する';
+                    okBtn.className = 'h-12 bg-red-600 text-white font-extrabold text-sm rounded-xl shadow active:scale-95 transition';
+                };
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        }
+
+        function dismissPwaBanner() {
+            const banner = document.getElementById('pwaInstallBanner');
+            if (banner) banner.classList.add('hidden');
+            try { sessionStorage.setItem('pwa_banner_dismissed', '1'); } catch (_) {}
+        }
+
+        // 起動
+        window.addEventListener('DOMContentLoaded', () => {
+            initApp();
+            setupPWA();
+        });
+    </script>
+</body>
+</html>
